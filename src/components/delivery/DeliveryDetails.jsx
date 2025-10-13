@@ -1,13 +1,22 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { deliveryService } from "../../services/deliveryService.js";
 import { locationService } from "../../services/location/LocationService.js";
 import SignatureCapture from "./SignatureCapture.jsx";
 import PhotoCapture from "./PhotoCapture.jsx";
 import { useDispatch, useSelector } from "react-redux";
-import { fetchDelivery } from "../../store/action/deliveryRunAction.js";
+import {
+  completeDelivery,
+  fetchDelivery,
+  startDelivery,
+} from "../../store/action/deliveryRunAction.js";
 import { isSuccessResponse } from "../../utils/utils.js";
-import { fromUTCToShortMonthDate } from "../../utils/FormatDate.js";
+import {
+  fromUTCToFullDateTime12h,
+  fromUTCToShortMonthDate,
+} from "../../utils/FormatDate.js";
+import { useDriverLocation } from "../../context/DriverLocationContext.jsx";
+import { SECURE_IMAGE_URL } from "../../../env.js";
+import { getOrRefreshImageToken } from "../../store/action/authAction.js";
 
 export default function DeliveryDetails() {
   const { deliveryId } = useParams();
@@ -21,19 +30,28 @@ export default function DeliveryDetails() {
   const [signature, setSignature] = useState(null);
   const [photos, setPhotos] = useState([]);
   const dispatch = useDispatch();
+  const {
+    location,
+    tracking,
+    startTracking,
+    stopTracking,
+    flushToBackend,
+    getDistanceMeters,
+  } = useDriverLocation();
 
   const { selectedRun, selectedDelivery } = useSelector(
     (s) => s.deliveryRunStore
   );
 
   useEffect(() => {
+    setLoading(true);
     const loadDelivery = () => {
-      const deliveryData = deliveryService.getDelivery(deliveryId);
       dispatch(fetchDelivery(deliveryId)).then((res) => {
         if (isSuccessResponse(res)) {
         } else {
           console.log(res);
         }
+        setLoading(false);
       });
     };
 
@@ -42,14 +60,15 @@ export default function DeliveryDetails() {
 
   const handleStartDelivery = async () => {
     setActionLoading(true);
-    try {
-      const location = await getCurrentLocation();
-      await deliveryService.startDelivery(deliveryId, location);
-    } catch (error) {
-      alert(`Error starting delivery: ${error.message}`);
-    } finally {
+
+    startTracking();
+    const payload = {
+      started_latitude: location.latitude,
+      started_longitude: location.longitude,
+    };
+    dispatch(startDelivery({ deliveryId, payload })).then((res) => {
       setActionLoading(false);
-    }
+    });
   };
 
   const handleCompleteDelivery = async () => {
@@ -57,17 +76,47 @@ export default function DeliveryDetails() {
       setShowSignature(true);
       return;
     }
-
     setActionLoading(true);
     try {
-      const location = await getCurrentLocation();
-      await deliveryService.completeDelivery(
-        deliveryId,
-        location,
-        signature,
-        photos
+      startTracking();
+      // Convert base64 signature to blob
+      const sigRes = await fetch(signature);
+      const sigBlob = await sigRes.blob();
+
+      // Create form data
+      const formData = new FormData();
+      formData.append(
+        "signature",
+        sigBlob,
+        `delivery_signature_${selectedDelivery.id}.png`
       );
-      navigate(-1); // Go back to previous page
+
+      // Append multiple photos (already base64 strings → convert to blobs)
+      for (let i = 0; i < photos.length; i++) {
+        const photo = photos[i];
+        const res = await fetch(photo);
+        const blob = await res.blob();
+        const ext = blob.type === "image/png" ? "png" : "jpg";
+
+        formData.append(
+          "photos[]",
+          blob,
+          `delivery_${selectedDelivery.id}_photo_${i + 1}.${ext}`
+        );
+      }
+
+      // Append other data
+      formData.append("latitude", location.latitude);
+      formData.append("longitude", location.longitude);
+      // if (recipientName) formData.append("recipient_name", recipientName);
+      // if (notes) formData.append("notes", notes);
+      console.log(formData);
+      // Dispatch action with FormData
+      dispatch(
+        completeDelivery({ deliveryId: selectedDelivery.id, payload: formData })
+      );
+
+      // navigate(-1);
     } catch (error) {
       alert(`Error completing delivery: ${error.message}`);
     } finally {
@@ -77,15 +126,20 @@ export default function DeliveryDetails() {
 
   const handleNavigation = () => {
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-    const url = isIOS
-      ? locationService.getAppleMapsUrl(
-          selectedDelivery.latitude,
-          selectedDelivery.longitude
-        )
-      : locationService.getGoogleMapsUrl(
-          selectedDelivery.latitude,
-          selectedDelivery.longitude
-        );
+
+    const url = locationService.getGoogleMapsUrl(
+      selectedDelivery.latitude,
+      selectedDelivery.longitude
+    );
+    // const url = isIOS
+    //   ? locationService.getAppleMapsUrl(
+    //       selectedDelivery.latitude,
+    //       selectedDelivery.longitude
+    //     )
+    //   : locationService.getGoogleMapsUrl(
+    //       selectedDelivery.latitude,
+    //       selectedDelivery.longitude
+    //     );
 
     window.open(url, "_blank");
   };
@@ -141,10 +195,13 @@ export default function DeliveryDetails() {
     );
   }
 
-  const canStart =
-    selectedDelivery.status === "PENDING" && selectedDelivery.delivered_at;
+  const canStartDelivery =
+    ["PENDING", "ASSIGNED"].includes(selectedDelivery.status) &&
+    !selectedDelivery.delivered_at;
+
   const canGetDirections = true;
-  const canComplete = selectedDelivery.status === "IN_PROGRESS";
+  const canCompleteDelivery =
+    selectedDelivery.status === "IN_PROGRESS" && !selectedDelivery.delivered_at;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -171,7 +228,7 @@ export default function DeliveryDetails() {
           </button>
           <div>
             <h1 className="text-xl font-bold text-gray-900">
-              {selectedDelivery.customerName}
+              {selectedDelivery.order.shipping_address.contact_name}
             </h1>
             <p className="text-gray-600 text-sm">
               Order #{selectedDelivery.order.id}
@@ -194,12 +251,12 @@ export default function DeliveryDetails() {
 
           {/* Action Buttons */}
           <div className="grid grid-cols-2 gap-3 mb-4">
-            {selectedDelivery.status === "pending" ? (
+            {canStartDelivery ? (
               <button
                 onClick={handleStartDelivery}
-                disabled={!canStart || actionLoading}
+                disabled={!canStartDelivery || actionLoading}
                 className={`btn-primary col-span-2 ${
-                  !canStart ? "opacity-50 cursor-not-allowed" : ""
+                  !canStartDelivery ? "opacity-50 cursor-not-allowed" : ""
                 }`}
               >
                 {actionLoading ? "Starting..." : "Start Delivery"}
@@ -220,7 +277,7 @@ export default function DeliveryDetails() {
             )}
           </div>
 
-          {canComplete && (
+          {canCompleteDelivery && (
             <button
               onClick={handleCompleteDelivery}
               disabled={actionLoading}
@@ -316,7 +373,7 @@ export default function DeliveryDetails() {
         </div>
 
         {/* Delivery Proof Section */}
-        {selectedDelivery.status === "in-progress" && (
+        {selectedDelivery.status === "IN_PROGRESS" && (
           <div className="space-y-4">
             {/* Signature */}
             <div className="card">
@@ -398,13 +455,25 @@ export default function DeliveryDetails() {
             </div>
           </div>
         )}
+        {/* not in this array, show the image proofs below */}
+        {!["PENDING", "ASSIGNED", "IN_PROGRESS"].includes(
+          selectedDelivery.status
+        ) &&
+          selectedDelivery.delivered_at && (
+            <div>
+              <DeliveryProofCard
+                proof={selectedDelivery.proof}
+                selectedDelivery={selectedDelivery}
+              />
+            </div>
+          )}
       </div>
 
       {/* Modals */}
       {showSignature && (
         <SignatureCapture
           onSave={setSignature}
-          onCancel={() => setShowSignature(false)}
+          onClose={() => setShowSignature(false)}
         />
       )}
 
@@ -420,3 +489,143 @@ export default function DeliveryDetails() {
     </div>
   );
 }
+
+const DeliveryProofCard = ({ proof, selectedDelivery }) => {
+  const dispatch = useDispatch();
+
+  const { image_token, user } = useSelector((s) => s.authStore);
+
+  // useEffect(() => {
+  //   console.log("DeliveryProofCard mounted, refreshing image token");
+  //   try {
+  //     dispatch(
+  //       getOrRefreshImageToken({
+  //         deliveryId: selectedDelivery.id,
+  //         userId: user.id,
+  //       })
+  //     );
+  //   } catch (error) {
+  //     console.error("Error refreshing image token:", error);
+  //   }
+  // }, [dispatch, selectedDelivery.id]);
+
+  const imageUrl = (filename) =>
+    `${SECURE_IMAGE_URL}/${image_token}/${filename}/${user.id}`;
+  // console.log(imageUrl(proof.signature_path));
+  return (
+    <div className="max-w-full sm:max-w-2xl md:max-w-4xl mx-auto bg-white shadow-md rounded-lg border border-gray-200 overflow-hidden">
+      {/* Header */}
+      <div className="p-4 border-b border-gray-100 bg-gray-50">
+        <h2 className="text-lg sm:text-xl font-semibold text-gray-800">
+          Delivery Proof
+        </h2>
+        <p className="text-sm text-gray-500 mt-1">
+          Delivered on {new Date(proof.delivered_at).toLocaleString()}
+        </p>
+      </div>
+
+      {/* Main Content */}
+      <div className="p-4 sm:p-6 space-y-6">
+        {/* Proof Image */}
+        {/* {proof.image_url && (
+          <div>
+            <h3 className="text-base font-medium text-gray-700 mb-2">
+              Proof Image
+            </h3>
+            <img
+              src={proof.image_url}
+              alt="Delivery Proof"
+              className="w-full max-w-xl h-auto rounded-md border mx-auto"
+            />
+          </div>
+        )} */}
+
+        {/* Signature */}
+        {/* {proof.signature_url && (
+          <div>
+            <h3 className="text-base font-medium text-gray-700 mb-2">
+              Signature
+            </h3>
+            <img
+              src={proof.signature_url}
+              alt="Recipient Signature"
+              className="w-full max-w-md h-auto rounded-md border mx-auto"
+            />
+          </div>
+        )} */}
+        {/* with token test */}
+        {proof.signature_path && (
+          <div>
+            <h3 className="text-base font-medium text-gray-700 mb-2">
+              Signature
+            </h3>
+            <img
+              src={imageUrl(proof.signature_path)}
+              alt="Recipient Signature"
+              onError={(e) => {
+                dispatch(getOrRefreshImageToken(user.id));
+              }}
+              className="min-w-[100px] min-h-[100px] max-w-[200px] max-h-[200px] w-auto h-auto object-contain rounded-md mx-auto"
+            />
+          </div>
+        )}
+
+        {/* Recipient Info */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <p className="text-sm text-gray-600">Recipient:</p>
+            <p className="text-base font-semibold text-gray-800">
+              {proof.recipient_name}
+            </p>
+          </div>
+          <div>
+            <p className="text-sm text-gray-600">Coordinates:</p>
+            <p className="text-base font-semibold text-gray-800">
+              {proof.latitude}, {proof.longitude}
+            </p>
+          </div>
+        </div>
+
+        {/* Notes */}
+        {proof.notes && (
+          <div>
+            <h3 className="text-base font-medium text-gray-700 mb-2">Notes</h3>
+            <p className="text-gray-800">{proof.notes}</p>
+          </div>
+        )}
+
+        {/* Additional Photos */}
+        {proof.delivery_proof_photo_paths?.length > 0 && (
+          <div>
+            <h3 className="text-base font-medium text-gray-700 mb-3">
+              Additional Photos
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              {proof.delivery_proof_photo_paths.map((image_path, index) => {
+                // console.log("Full image URL:", imageUrl(image_path));
+
+                return (
+                  <img
+                    key={index}
+                    src={imageUrl(image_path)}
+                    alt={`Proof Photo ${image_path}`}
+                    className="min-w-[100px] min-h-[100px] max-w-[200px] max-h-[200px] w-auto h-auto object-contain rounded-md mx-auto"
+                    onError={(e) => {
+                      console.log("Image load error, refreshing token");
+                      dispatch(getOrRefreshImageToken(user.id));
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="p-4 border-t text-sm text-gray-500 bg-gray-50">
+        Proof created at: {fromUTCToFullDateTime12h(proof.created_at)}
+      </div>
+    </div>
+  );
+};

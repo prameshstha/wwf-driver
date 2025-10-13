@@ -2,7 +2,7 @@
 // Improved login handling: await dispatch, persist to storage, update redux and navigate.
 import { useState } from "react";
 import { useDispatch } from "react-redux";
-import { login } from "../../store/action/authAction";
+import { getOrRefreshImageToken, login } from "../../store/action/authAction";
 import { isSuccessResponse } from "../../utils/utils";
 import { useNavigate } from "react-router-dom";
 import { storage } from "../../utils/storage";
@@ -23,29 +23,30 @@ export default function LoginForm() {
     setLoading(true);
     setMessage("");
     try {
-      const res = await dispatch(login(formData));
+      dispatch(login(formData)).then((res) => {
+        if (isSuccessResponse(res)) {
+          const payload = res.payload || {};
+          const token =
+            payload.token ||
+            payload.accessToken ||
+            (payload.data && payload.data.token);
+          const user = payload.user || (payload.data && payload.data.user);
+
+          // Persist to localStorage using our helper so App can rehydrate reliably
+          if (token) storage.set("token", token);
+          if (user) storage.set("user", user);
+
+          // Make sure redux has the values (safe if your thunk already does this)
+          if (token) dispatch(setToken(token));
+          if (user) dispatch(setUser(user));
+          dispatch(getOrRefreshImageToken(user.id));
+          // navigate to dashboard and replace history to prevent going back to login
+          navigate("/", { replace: true });
+        } else {
+          setMessage(res?.payload || "Login failed. Please try again.");
+        }
+      });
       // your login thunk likely returns an object like { payload: { token, user } }
-      if (isSuccessResponse(res)) {
-        const payload = res.payload || {};
-        const token =
-          payload.token ||
-          payload.accessToken ||
-          (payload.data && payload.data.token);
-        const user = payload.user || (payload.data && payload.data.user);
-
-        // Persist to localStorage using our helper so App can rehydrate reliably
-        if (token) storage.set("token", token);
-        if (user) storage.set("user", user);
-
-        // Make sure redux has the values (safe if your thunk already does this)
-        if (token) dispatch(setToken(token));
-        if (user) dispatch(setUser(user));
-
-        // navigate to dashboard and replace history to prevent going back to login
-        navigate("/", { replace: true });
-      } else {
-        setMessage(res?.payload || "Login failed. Please try again.");
-      }
     } catch (err) {
       setMessage(err?.message || "Login failed. Please try again.");
     } finally {

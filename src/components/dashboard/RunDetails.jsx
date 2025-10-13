@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { deliveryService } from "../../services/deliveryService.js";
 import { useDispatch, useSelector } from "react-redux";
-import { fetchRunDetails } from "../../store/action/deliveryRunAction.js";
+import {
+  fetchRunDetails,
+  startRun,
+} from "../../store/action/deliveryRunAction.js";
 import { useDriverLocation } from "../../context/DriverLocationContext.jsx";
 import MapView from "../map/MapView.jsx";
 import { fromUTCToFullDateTime12h } from "../../utils/FormatDate.js";
@@ -26,9 +28,11 @@ export default function RunDetails() {
   const dispatch = useDispatch();
 
   useEffect(() => {
+    setLoading(true);
     const loadRun = () => {
-      dispatch(fetchRunDetails(runId));
-      setLoading(false);
+      dispatch(fetchRunDetails(runId)).then((res) => {
+        setLoading(false);
+      });
     };
 
     loadRun();
@@ -38,8 +42,11 @@ export default function RunDetails() {
     setActionLoading(true);
     try {
       startTracking();
-      console.log(location);
-      await deliveryService.startRun(runId, location);
+      const payload = {
+        started_latitude: location.latitude,
+        started_longitude: location.longitude,
+      };
+      dispatch(startRun({ runId, payload }));
     } catch (error) {
       alert(`Error starting run: ${error.message}`);
     } finally {
@@ -48,10 +55,15 @@ export default function RunDetails() {
   };
 
   const handleCompleteRun = async () => {
+    console.log(location);
     setActionLoading(true);
     try {
-      const location = await getCurrentLocation();
-      await deliveryService.completeRun(runId, location);
+      const location = locationService.getCurrentLocation();
+      const payload = {
+        completed_latitude: location.latitude,
+        completed_longitude: location.longitude,
+      };
+      await deliveryService.completeRun(runId, payload);
     } catch (error) {
       alert(`Error completing run: ${error.message}`);
     } finally {

@@ -38,7 +38,7 @@ export function fromUTCToFullDateTime12h(utcInput) {
   h = h % 12 || 12;
   h = pad(h);
 
-  return `${y}-${m}-${d} ${h}:${min}:${sec} ${ampm}`;
+  return `${d}/${m}/${y} ${h}:${min}:${sec} ${ampm}`;
 }
 
 // Format: 2025-07-26 14:34:45

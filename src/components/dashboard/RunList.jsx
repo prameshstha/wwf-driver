@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { deliveryService } from "../../services/deliveryService.js";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchDeliveryRuns } from "../../store/action/deliveryRunAction.js";
@@ -23,25 +22,11 @@ export default function RunList() {
   } = useDriverLocation();
 
   useEffect(() => {
-    // const loadRuns = () => {
-    //   setRuns(deliveryService.getRuns());
-    //   setLoading(false);
-    // };
-
     // loadRuns();
-    dispatch(fetchDeliveryRuns());
-
-    const unsubscribe = deliveryService.subscribe((event, data) => {
-      if (
-        event === "run_started" ||
-        event === "run_completed" ||
-        event === "delivery_completed"
-      ) {
-        loadRuns();
-      }
+    setLoading(true);
+    dispatch(fetchDeliveryRuns()).then((res) => {
+      setLoading(false);
     });
-
-    return unsubscribe;
   }, []);
 
   const formatDate = (dateString) => {

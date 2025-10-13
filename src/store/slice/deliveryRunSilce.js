@@ -1,11 +1,12 @@
 import { createSlice } from "@reduxjs/toolkit";
 import {
+  completeDelivery,
   completeRun,
   fetchDelivery,
   fetchDeliveryRuns,
   fetchRunDetails,
+  startDelivery,
   startRun,
-  updateDeliveryStatus,
 } from "../action/deliveryRunAction";
 
 const deliveryRunSlice = createSlice({
@@ -17,6 +18,7 @@ const deliveryRunSlice = createSlice({
     deliveries: [],
     selectedRun: null,
     selectedDelivery: null,
+    changingRunStatus: false,
   },
   reducers: {
     setLoading: (state, action) => {
@@ -58,12 +60,12 @@ const deliveryRunSlice = createSlice({
       });
     builder
       .addCase(startRun.pending, (state) => {
-        state.loading = true;
+        state.changingRunStatus = true;
         state.error = null;
       })
       .addCase(startRun.fulfilled, (state, action) => {
-        state.loading = false;
-        state.deliveries = action.payload;
+        state.changingRunStatus = false;
+        state.selectedRun = action.payload.data;
       })
       .addCase(startRun.rejected, (state, action) => {
         state.loading = false;
@@ -76,7 +78,7 @@ const deliveryRunSlice = createSlice({
       })
       .addCase(completeRun.fulfilled, (state, action) => {
         state.loading = false;
-        state.deliveries = action.payload;
+        state.selectedRun = action.payload.data;
       })
       .addCase(completeRun.rejected, (state, action) => {
         state.loading = false;
@@ -96,16 +98,23 @@ const deliveryRunSlice = createSlice({
         state.error = action.payload;
       });
     builder
-      .addCase(updateDeliveryStatus.pending, (state) => {
-        state.loading = true;
+      .addCase(startDelivery.pending, (state) => {
         state.error = null;
       })
-      .addCase(updateDeliveryStatus.fulfilled, (state, action) => {
-        state.loading = false;
-        state.deliveries = action.payload;
+      .addCase(startDelivery.fulfilled, (state, action) => {
+        state.selectedDelivery = action.payload.data;
       })
-      .addCase(updateDeliveryStatus.rejected, (state, action) => {
-        state.loading = false;
+      .addCase(startDelivery.rejected, (state, action) => {
+        state.error = action.payload;
+      });
+    builder
+      .addCase(completeDelivery.pending, (state) => {
+        state.error = null;
+      })
+      .addCase(completeDelivery.fulfilled, (state, action) => {
+        state.selectedDelivery = action.payload.data;
+      })
+      .addCase(completeDelivery.rejected, (state, action) => {
         state.error = action.payload;
       });
   },

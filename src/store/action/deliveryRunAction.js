@@ -13,8 +13,10 @@ const deliveryApi = {
   completeDeliveryRun: (run_id, data) =>
     api.post(`${base}/runs/${run_id}/complete`, data),
   getDelivery: (delivery_id) => api.get(`${base}/deliveries/${delivery_id}`),
-  updateDeliveryStatus: (delivery_id, data) =>
-    api.post(`${base}/deliveries/${delivery_id}/status`, data),
+  startDelivery: (delivery_id, payload) =>
+    api.post(`${base}/deliveries/${delivery_id}/start`, payload),
+  completeDelivery: (deliveryId, formData) =>
+    api.post(`${base}/deliveries/${deliveryId}/complete`, formData, ),
 };
 
 export const fetchDeliveryRuns = createAsyncThunk(
@@ -43,9 +45,9 @@ export const fetchRunDetails = createAsyncThunk(
 
 export const startRun = createAsyncThunk(
   "deliveryRuns/start",
-  async ({ runId, location }, { rejectWithValue }) => {
+  async ({ runId, payload }, { rejectWithValue }) => {
     try {
-      const response = await deliveryApi.startDeliveryRun(runId, { location });
+      const response = await deliveryApi.startDeliveryRun(runId, payload);
       return response.data;
     } catch (error) {
       return rejectWithValue(error.message);
@@ -67,14 +69,11 @@ export const completeRun = createAsyncThunk(
   }
 );
 
-export const updateDeliveryStatus = createAsyncThunk(
-  "deliveryRuns/updateDeliveryStatus",
-  async ({ deliveryId, status, location }, { rejectWithValue }) => {
+export const fetchDelivery = createAsyncThunk(
+  "deliveryRuns/fetchDelivery",
+  async (deliveryId, { rejectWithValue }) => {
     try {
-      const response = await deliveryApi.updateDeliveryStatus(deliveryId, {
-        status,
-        location,
-      });
+      const response = await deliveryApi.getDelivery(deliveryId);
       return response.data;
     } catch (error) {
       return rejectWithValue(error.message);
@@ -82,11 +81,23 @@ export const updateDeliveryStatus = createAsyncThunk(
   }
 );
 
-export const fetchDelivery = createAsyncThunk(
-  "deliveryRuns/fetchDelivery",
-  async (deliveryId, { rejectWithValue }) => {
+export const startDelivery = createAsyncThunk(
+  "deliveryRuns/startDelivery",
+  async ({ deliveryId, payload }, { rejectWithValue }) => {
     try {
-      const response = await deliveryApi.getDelivery(deliveryId);
+      const response = await deliveryApi.startDelivery(deliveryId, payload);
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
+
+export const completeDelivery = createAsyncThunk(
+  "deliveryRuns/completeDelivery",
+  async ({ deliveryId, payload }, { rejectWithValue }) => {
+    try {
+      const response = await deliveryApi.completeDelivery(deliveryId, payload);
       return response.data;
     } catch (error) {
       return rejectWithValue(error.message);

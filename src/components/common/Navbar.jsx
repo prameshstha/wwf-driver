@@ -1,7 +1,42 @@
-import { useSelector } from "react-redux";
+import { useCallback } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { useDriverLocation } from "../../context/DriverLocationContext";
+import { useNavigate } from "react-router-dom";
+import { clearAuth } from "../../store/slice/authSlice";
+import { storage } from "../../utils/storage";
+import { toast } from "sonner";
 
-const Navbar = ({ handleLogout }) => {
+const Navbar = () => {
   const { user } = useSelector((state) => state.authStore);
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const {
+    location,
+    tracking,
+    startTracking,
+    stopTracking,
+    flushToBackend,
+    getDistanceMeters,
+  } = useDriverLocation();
+
+  const handleLogout = useCallback(() => {
+    // stop any background tracking
+    stopTracking();
+    // clear all persistent auth
+    storage.clearAuth();
+    // clear redux
+    dispatch(clearAuth());
+    // force navigate to login and replace history so back button won't go back
+    navigate("/login", { replace: true });
+    toast.success("Logged out");
+  }, [dispatch, navigate]);
+
+  // Ensure location tracking is stopped when app unmounts (safety)
+  useEffect(() => {
+    return () => {
+      stopTracking();
+    };
+  }, []);
 
   return (
     <nav className="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-40">

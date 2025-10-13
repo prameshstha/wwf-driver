@@ -1,10 +1,12 @@
 import { createSlice } from "@reduxjs/toolkit";
+import { getOrRefreshImageToken } from "../action/authAction";
 
 const authSlice = createSlice({
   name: "auth",
   initialState: {
     user: JSON.parse(localStorage.getItem("user")) || null,
     token: localStorage.getItem("token") || null,
+    image_token: localStorage.getItem("image_token") || null,
     loading: false,
     error: null,
   },
@@ -29,6 +31,21 @@ const authSlice = createSlice({
       localStorage.removeItem("token");
       localStorage.removeItem("user");
     },
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(getOrRefreshImageToken.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(getOrRefreshImageToken.fulfilled, (state, action) => {
+        state.loading = false;
+        state.image_token = action.payload;
+      })
+      .addCase(getOrRefreshImageToken.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      });
   },
 });
 
